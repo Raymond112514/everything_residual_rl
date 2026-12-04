@@ -5,6 +5,7 @@ import numpy as np
 import torch
 
 from residual_rl.domain import Policy
+from residual_rl.policies import dit_load
 
 
 class DitLibero(Policy):
@@ -12,13 +13,13 @@ class DitLibero(Policy):
         self.checkpoint, self.dit_policy_path, self.device = checkpoint, dit_policy_path, device
 
     def load(self, env):
-        for p in (self.dit_policy_path, os.path.join(self.dit_policy_path, "scripts")):
-            if p not in sys.path:
+        extra = os.path.join(self.dit_policy_path, ".extra_site")
+        for p in (extra, self.dit_policy_path):
+            if os.path.isdir(p) and p not in sys.path:
                 sys.path.insert(0, p)
-        import rollout_libero_video as dit
 
-        self.dit = dit
-        self.agent, self.transform, self.device = dit.load_agent(self.checkpoint, self.device)
+        self.dit = dit_load
+        self.agent, self.transform, self.device = dit_load.load_agent(self.checkpoint, self.device)
         self.agent.requires_grad_(False)
         self.task = dit.build_task_tensor(self.agent, env.task_id, env.task.name, self.device)
 

@@ -7,6 +7,7 @@ import numpy as np
 import torch
 
 from residual_rl.domain import Policy
+from residual_rl.policies.dit_load import load_agent
 
 
 def jpeg_roundtrip(chw_float):
@@ -23,12 +24,10 @@ class DitRobomimic(Policy):
 
     def load(self, env):
         extra = os.path.join(self.dit_policy_path, ".extra_site")
-        scripts = os.path.join(self.dit_policy_path, "scripts")
-        for p in (extra, self.dit_policy_path, scripts):
-            if p not in sys.path:
+        for p in (extra, self.dit_policy_path):
+            if os.path.isdir(p) and p not in sys.path:
                 sys.path.insert(0, p)
         from data4robotics.transforms import get_transform_by_name
-        from rollout_libero_video import load_agent
 
         self.agent, _, self.device = load_agent(self.checkpoint, self.device)
         self.agent.requires_grad_(False)
