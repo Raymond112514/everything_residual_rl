@@ -1,0 +1,48 @@
+out_root: /global/scratch/users/r112358/residual_rl/runs
+
+wandb:
+  project: residual_rl
+  entity: raymond1123581321-university-of-california-berkeley
+  media_episodes: 5
+
+maps: [identity, pca]
+
+swept:
+  residual_scale: [0.01, 0.05, 0.1, 0.2]
+  utd: [1, 5, 10, 20]
+  seed: [101, 10101]
+
+fixed:
+  pca_k: 8
+  warmup_episodes: 20
+  batch_size: 256
+  actor_lr: 1.0e-4
+  critic_lr: 3.0e-4
+  alpha_lr: 3.0e-4
+  init_alpha: 0.1
+  gamma: 0.99
+  tau: 0.005
+  hidden_dims: [128, 128, 128]
+  cnn_channels: [32, 32, 32, 32]
+  image_size: 64
+  num_critics: 2
+  buffer_size: 100000
+  max_env_steps: 300000
+  eval_every_env_steps: 20000
+  eval_episodes: 50
+
+pi05_env: &pi05_env {camera_size: 256, max_steps: 400, wait_steps: 0, init_states: false}
+pi05_policy: &pi05_policy {name: pi05_libero, args: {checkpoint: /global/scratch/users/r112358/pi0_checkpoint/pi05_libero}}
+dit_env: &dit_env {camera_size: 128, max_steps: 300, wait_steps: 5, init_states: true}
+dit_policy: &dit_policy
+  name: dit_libero
+  args:
+    checkpoint: /global/scratch/users/r112358/libero_dit_checkpoints/bc_ac10_resnet18_libero_textcond_n10_seed42/wandb_bc_ac10_resnet18_libero_textcond_n10_seed42_libero_resnet_gn_2026-09-10_00-01-45/latest_step10000.ckpt
+    dit_policy_path: /global/home/users/r112358/dit-policy
+
+domains:
+  libero_pi05_t74: {chunk_len: 10, env: {name: libero, args: {<<: *pi05_env, task_id: 74}}, policy: *pi05_policy}
+  libero_pi05_t7: {chunk_len: 10, env: {name: libero, args: {<<: *pi05_env, task_id: 7}}, policy: *pi05_policy}
+  libero_dit_t8: {chunk_len: 10, env: {name: libero, args: {<<: *dit_env, task_id: 8}}, policy: *dit_policy}
+  libero_dit_t18: {chunk_len: 10, env: {name: libero, args: {<<: *dit_env, task_id: 18}}, policy: *dit_policy}
+  libero_dit_t21: {chunk_len: 10, env: {name: libero, args: {<<: *dit_env, task_id: 21}}, policy: *dit_policy}

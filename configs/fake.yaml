@@ -1,0 +1,36 @@
+# Fast synthetic domain: checks the training and wandb logging path in about a minute, no simulator.
+out_root: /global/scratch/users/r112358/residual_rl/runs_fake
+
+wandb:
+  project: residual_rl
+  entity: raymond1123581321-university-of-california-berkeley
+  media_episodes: 5
+
+maps: [identity, pca]
+
+swept:
+  residual_scale: [0.1]
+  utd: [2]
+  seed: [0]
+
+fixed:
+  pca_k: 8
+  warmup_episodes: 12
+  batch_size: 32
+  actor_lr: 1.0e-4
+  critic_lr: 3.0e-4
+  alpha_lr: 3.0e-4
+  init_alpha: 0.1
+  gamma: 0.99
+  tau: 0.005
+  hidden_dims: [32, 32]
+  cnn_channels: [8, 8]
+  image_size: 32
+  num_critics: 2
+  buffer_size: 5000
+  max_env_steps: 3000
+  eval_every_env_steps: 1000
+  eval_episodes: 6
+
+domains:
+  fake: {chunk_len: 10, env: {name: fake, args: {}}, policy: {name: fake}}
