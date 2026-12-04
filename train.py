@@ -1,5 +1,6 @@
 import argparse
 import os
+import re
 import sys
 from dataclasses import asdict
 
@@ -13,6 +14,42 @@ from residual_rl.domain import make_domain
 from residual_rl.logger import Logger
 
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "configs", "sweep.yaml")
+_ENV_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def load_config(path):
+    """Load a yaml config. ${VAR} and ${VAR:-default} expand from the environment.
+
+    configs/paths.env next to the yaml fills any variable that is not already set,
+    so machine-specific checkpoint and output paths stay out of the repo.
+    """
+    env_file = os.path.join(os.path.dirname(os.path.abspath(path)), "paths.env")
+    if os.path.isfile(env_file):
+        for line in open(env_file):
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+    def expand(obj):
+        if isinstance(obj, str):
+            def repl(match):
+                name = match.group(1) or match.group(3)
+                default = match.group(2)
+                if os.environ.get(name, "") != "":
+                    return os.environ[name]
+                if default is not None:
+                    return default
+                raise KeyError(f"{path} references ${{{name}}} and it is unset; set it or add it to configs/paths.env")
+            return _ENV_VAR.sub(repl, obj)
+        if isinstance(obj, dict):
+            return {key: expand(value) for key, value in obj.items()}
+        if isinstance(obj, list):
+            return [expand(value) for value in obj]
+        return obj
+
+    return expand(yaml.safe_load(open(path)))
 
 
 def run(config, cell, overrides=None):
@@ -42,4 +79,4 @@ if __name__ == "__main__":
     a = p.parse_args()
     overrides = {k: yaml.safe_load(v) for k, v in (kv.split("=", 1) for kv in a.set)}
     cell = dict(domain=a.domain, map=a.map, residual_scale=a.residual_scale, utd=a.utd, seed=a.seed)
-    run(yaml.safe_load(open(a.config)), cell, overrides)
+    run(load_config(a.config), cell, overrides)

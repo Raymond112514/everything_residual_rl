@@ -8,14 +8,20 @@
 #SBATCH --mem=16G
 #SBATCH --time=00:20:00
 #SBATCH --exclude=n0139.savio4,n0141.savio4,n0142.savio4
-#SBATCH --output=/global/home/users/r112358/logs/%x_%j.out
-#SBATCH --error=/global/home/users/r112358/logs/%x_%j.out
+#SBATCH --output=logs/%x_%j.out
+#SBATCH --error=logs/%x_%j.out
 # Fake-domain run with wandb logging on, to inspect the logged format.
 set -eo pipefail
-ENV=/global/scratch/users/r112358/miniconda3/envs/dsrl_libero
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${ROOT}"
+mkdir -p logs
+set -a
+# shellcheck disable=SC1091
+source "${ROOT}/configs/paths.env"
+set +a
+ENV="${CONDA_ROOT}/envs/${CONDA_ENV:-dsrl_libero}"
 export PATH="${ENV}/bin:${PATH}"
 export OMP_NUM_THREADS=2 MKL_NUM_THREADS=1 PYTHONUNBUFFERED=1
-cd /global/home/users/r112358/residual_rl
 for m in pca identity; do
   python train.py --config configs/fake.yaml --domain fake --map $m --residual_scale 0.1 --utd 2 --seed 0
 done

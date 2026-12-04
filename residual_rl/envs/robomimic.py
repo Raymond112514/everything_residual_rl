@@ -1,19 +1,10 @@
-import importlib.util
-
 import numpy as np
 import PIL.Image
 
 from residual_rl.domain import Env, Spec
+from residual_rl.envs.robosuite_gym import RobosuiteGymWrapper
 
 ENV_NAMES = {"lift": "Lift", "can": "PickPlaceCan", "square": "NutAssemblySquare"}
-RESFIT_ENV = "/global/home/users/r112358/residual-offpolicy-rl/resfit/dexmg/environments/dexmg.py"
-
-
-def robosuite_env():
-    spec = importlib.util.spec_from_file_location("resfit_dexmg_env", RESFIT_ENV)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.RobosuiteGymWrapper
 
 
 class RobomimicEnv(Env):
@@ -29,7 +20,7 @@ class RobomimicEnv(Env):
         return Spec(chunk_len, 7, 9, 1, self.image_size)
 
     def load(self):
-        self.env = robosuite_env()(env_name=ENV_NAMES[self.task], camera_size=self.camera_size)
+        self.env = RobosuiteGymWrapper(env_name=ENV_NAMES[self.task], camera_size=self.camera_size)
         self.env.horizon = self.max_steps
         self.env.env.horizon = self.max_steps
         self.env.seed(self.seed)

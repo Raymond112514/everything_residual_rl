@@ -1,9 +1,9 @@
 # Fast synthetic domain: checks the training and wandb logging path in about a minute, no simulator.
-out_root: /global/scratch/users/r112358/residual_rl/runs_fake
+out_root: "${RRL_OUT_FAKE}"
 
 wandb:
   project: residual_rl
-  entity: raymond1123581321-university-of-california-berkeley
+  entity: "${WANDB_ENTITY}"
   media_episodes: 5
 
 maps: [identity, pca]

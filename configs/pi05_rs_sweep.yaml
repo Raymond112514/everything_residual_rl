@@ -1,8 +1,8 @@
-out_root: /global/scratch/users/r112358/residual_rl/runs_rs_sweep_white
+out_root: "${RRL_OUT_PI05}"
 
 wandb:
   project: residual_rl
-  entity: raymond1123581321-university-of-california-berkeley
+  entity: "${WANDB_ENTITY}"
   media_episodes: 5
 
 maps: [identity, pca]
@@ -32,7 +32,7 @@ fixed:
   eval_episodes: 50
 
 pi05_env: &pi05_env {camera_size: 256, max_steps: 400, wait_steps: 0, init_states: false}
-pi05_policy: &pi05_policy {name: pi05_libero, args: {checkpoint: /global/scratch/users/r112358/pi0_checkpoint/pi05_libero}}
+pi05_policy: &pi05_policy {name: pi05_libero, args: {checkpoint: "${PI05_CKPT}"}}
 
 domains:
   libero_pi05_t74: {chunk_len: 10, env: {name: libero, args: {<<: *pi05_env, task_id: 74}}, policy: *pi05_policy}

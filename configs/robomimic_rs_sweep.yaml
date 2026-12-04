@@ -1,8 +1,8 @@
-out_root: /global/home/users/r112358/residual_rl_runs/robomimic_rs2
+out_root: "${RRL_OUT_ROBOMIMIC}"
 
 wandb:
   project: residual_rl
-  entity: raymond1123581321-university-of-california-berkeley
+  entity: "${WANDB_ENTITY}"
   media_episodes: 5
 
 maps: [identity, pca]
@@ -31,19 +31,16 @@ fixed:
   eval_every_env_steps: 20000
   eval_episodes: 100
 
-dit_root: &dit_root /global/home/users/r112358/dit-policy
-ckpt: &ckpt_root /global/scratch/users/r112358/residual_rl_checkpoints/robomimic
-
 domains:
   robomimic_lift:
     chunk_len: 10
     env: {name: robomimic, args: {task: lift, camera_size: 84, max_steps: 400}}
-    policy: {name: dit_robomimic, args: {checkpoint: /global/scratch/users/r112358/residual_rl_checkpoints/robomimic/lift/latest.ckpt, dit_policy_path: /global/home/users/r112358/dit-policy}}
+    policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/lift/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
   robomimic_can:
     chunk_len: 10
     env: {name: robomimic, args: {task: can, camera_size: 84, max_steps: 400}}
-    policy: {name: dit_robomimic, args: {checkpoint: /global/scratch/users/r112358/residual_rl_checkpoints/robomimic/can/latest.ckpt, dit_policy_path: /global/home/users/r112358/dit-policy}}
+    policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/can/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
   robomimic_square:
     chunk_len: 10
     env: {name: robomimic, args: {task: square, camera_size: 84, max_steps: 400}}
-    policy: {name: dit_robomimic, args: {checkpoint: /global/scratch/users/r112358/residual_rl_checkpoints/robomimic/square/latest.ckpt, dit_policy_path: /global/home/users/r112358/dit-policy}}
+    policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/square/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}

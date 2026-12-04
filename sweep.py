@@ -3,11 +3,9 @@ import itertools
 import os
 import sys
 
-import yaml
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from train import CONFIG, run
+from train import CONFIG, load_config, run
 
 
 def cells(config, domain=None):
@@ -24,7 +22,7 @@ if __name__ == "__main__":
     p.add_argument("--domain", help="only this domain; indices count within it")
     p.add_argument("--run", type=int, help="run the cell with this index")
     a = p.parse_args()
-    config = yaml.safe_load(open(a.config))
+    config = load_config(a.config)
     grid = cells(config, a.domain)
     if a.run is None:
         for i, c in enumerate(grid):
