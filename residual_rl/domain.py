@@ -1,3 +1,4 @@
+import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from importlib import import_module
@@ -67,6 +68,12 @@ class Domain:
         assert chunk.shape[0] >= self.chunk_len and chunk.shape[1] == self.spec().action_dim, chunk.shape
         return chunk[: self.chunk_len]
 
+    def base_chunk_with_feat(self, raw) -> tuple[np.ndarray, np.ndarray]:
+        chunk, feat = self.policy.chunk_with_feat(raw)
+        chunk = np.asarray(chunk, dtype=np.float32)
+        assert chunk.shape[0] >= self.chunk_len and chunk.shape[1] == self.spec().action_dim, chunk.shape
+        return chunk[: self.chunk_len], np.asarray(feat, dtype=np.float32).reshape(-1)
+
     def rl_obs(self, raw) -> dict:
         return self.env.rl_obs(raw)
 
@@ -94,3 +101,25 @@ def _build(registry: dict, entry: dict, **extra):
 
 def make_domain(entry: dict, **env_extra) -> Domain:
     return Domain(_build(ENVS, entry["env"], **env_extra), _build(POLICIES, entry["policy"]), entry["chunk_len"])
+
+
+def task_name(entry: dict) -> str:
+    """Wandb group for a domain entry: libero_task6, robomimic_can.
+
+    RRL_N_DEMOS, when set, is appended so a 50-demo base is robomimic_can_n50.
+    """
+    env = entry["env"]
+    kind = env["name"]
+    args = env.get("args") or {}
+    if kind == "libero":
+        name = f"libero_task{int(args['task_id'])}"
+    elif kind == "robomimic":
+        name = f"robomimic_{args['task']}"
+    elif kind == "fake":
+        name = "fake"
+    else:
+        raise KeyError(f"no task name registered for env {kind}")
+    n = os.environ.get("RRL_N_DEMOS", "").strip()
+    if n:
+        name = f"{name}_n{n}"
+    return name

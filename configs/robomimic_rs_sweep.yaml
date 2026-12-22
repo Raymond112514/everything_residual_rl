@@ -5,15 +5,14 @@ wandb:
   entity: "${WANDB_ENTITY}"
   media_episodes: 5
 
-maps: [identity, pca]
-
 swept:
   residual_scale: [0.001, 0.01, 0.05, 0.1, 0.2, 0.3]
   utd: [10]
   seed: [101, 10101]
 
 fixed:
-  pca_k: 8
+  critic_on_residual: false
+  include_demo: false
   warmup_episodes: 20
   batch_size: 256
   actor_lr: 1.0e-4
@@ -36,11 +35,14 @@ domains:
     chunk_len: 10
     env: {name: robomimic, args: {task: lift, camera_size: 84, max_steps: 400}}
     policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/lift/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
+    demo_buffer: "${ROBOMIMIC_DATA}/lift/buf.pkl"
   robomimic_can:
     chunk_len: 10
     env: {name: robomimic, args: {task: can, camera_size: 84, max_steps: 400}}
     policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/can/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
+    demo_buffer: "${ROBOMIMIC_DATA}/can/buf.pkl"
   robomimic_square:
     chunk_len: 10
     env: {name: robomimic, args: {task: square, camera_size: 84, max_steps: 400}}
     policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/square/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
+    demo_buffer: "${ROBOMIMIC_DATA}/square/buf.pkl"

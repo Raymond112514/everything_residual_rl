@@ -6,15 +6,12 @@ wandb:
   entity: "${WANDB_ENTITY}"
   media_episodes: 5
 
-maps: [identity, pca]
-
 swept:
   residual_scale: [0.1]
   utd: [2]
   seed: [0]
 
 fixed:
-  pca_k: 8
   warmup_episodes: 12
   batch_size: 32
   actor_lr: 1.0e-4

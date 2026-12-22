@@ -83,15 +83,17 @@ def reward_value_image(media):
 class Logger:
     """Optional wandb sink. Every method is a no-op when cfg is None."""
 
-    def __init__(self, cfg=None, name=None, group=None, config=None, out_dir=None):
+    def __init__(self, cfg=None, name=None, group=None, config=None, out_dir=None, tags=None):
         self.cfg = cfg
         self.media_episodes = int(cfg.get("media_episodes", 0)) if cfg else 0
         if cfg:
             import wandb
 
             self.wandb = wandb
-            wandb.init(project=cfg["project"], entity=cfg.get("entity"), name=name, group=group, config=config,
-                       dir=out_dir)
+            if tags:
+                tags = [str(tag)[:64] for tag in tags]
+            wandb.init(project=os.environ.get("WANDB_PROJECT") or cfg["project"], entity=cfg.get("entity"),
+                       name=name, group=group, config=config, tags=tags, dir=out_dir)
 
     def log(self, values, step):
         if self.cfg:
@@ -100,11 +102,6 @@ class Logger:
     def config(self, values):
         if self.cfg:
             self.wandb.config.update(values, allow_val_change=True)
-
-    def line(self, name, xs, ys, title, xname, step):
-        if self.cfg:
-            chart = self.wandb.plot.line_series(xs=xs, ys=list(ys.values()), keys=list(ys), title=title, xname=xname)
-            self.wandb.log({name: chart}, step=step)
 
     def video(self, name, frames, caption, step, fps=20):
         if self.cfg:

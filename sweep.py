@@ -10,9 +10,9 @@ from train import CONFIG, load_config, run
 
 def cells(config, domain=None):
     s = config["swept"]
-    keys = ("domain", "map", "residual_scale", "utd", "seed")
+    keys = ("domain", "residual_scale", "utd", "seed")
     domains = [domain] if domain else config["domains"]
-    grid = itertools.product(domains, config["maps"], s["residual_scale"], s["utd"], s["seed"])
+    grid = itertools.product(domains, s["residual_scale"], s["utd"], s["seed"])
     return [dict(zip(keys, v)) for v in grid]
 
 

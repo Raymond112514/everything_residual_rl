@@ -43,12 +43,19 @@ class DitRobomimic(Policy):
         return self.transform(t)[None].to(self.device)
 
     @torch.no_grad()
-    def chunk(self, raw):
+    def chunk_with_feat(self, raw):
         imgs = {f"cam{i}": self._cam(raw, key) for i, key in enumerate(self.cams)}
         state = torch.from_numpy(np.asarray(raw["observation.state"], np.float32))[None].to(self.device)
+        imfeat = self.agent.get_imfeat(imgs)
         noise = torch.randn(1, int(self.agent.ac_chunk), int(self.agent.ac_dim), device=self.device)
-        ac = self.agent.get_actions(imgs, state, task=None, noise=noise)
+        ac = self.agent.diffuse_noise(noise, imgs=None, obs=state, task=None, imfeat=imfeat)
         if hasattr(self.agent, "decode_policy_actions"):
             ac = self.agent.decode_policy_actions(ac)
         ac = np.clip(ac[0].float().cpu().numpy(), -1.0, 1.0)
-        return np.clip(ac * self.scale + self.loc, -1.0, 1.0)
+        ac = np.clip(ac * self.scale + self.loc, -1.0, 1.0)
+        feat = imfeat[0].reshape(-1).float().cpu().numpy()
+        return ac, feat
+
+    @torch.no_grad()
+    def chunk(self, raw):
+        return self.chunk_with_feat(raw)[0]
