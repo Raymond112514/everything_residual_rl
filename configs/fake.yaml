@@ -23,7 +23,7 @@ fixed:
   hidden_dims: [32, 32]
   cnn_channels: [8, 8]
   image_size: 32
-  num_critics: 2
+  num_critics: 10
   buffer_size: 5000
   max_env_steps: 3000
   eval_every_env_steps: 1000

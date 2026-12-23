@@ -116,11 +116,17 @@ def run(config, cell, overrides=None):
         label = f"{label}_lam"
     if domain.chunk_len == 1:
         label = f"{label}_step"
+    tag = os.environ.get("RRL_TAG", "").strip()
+    if tag:
+        # wandb tags are capped at 64 characters.
+        label = f"{label}_{tag}"
     n_demos = os.environ.get("RRL_N_DEMOS", "").strip()
+    pose = {key: os.environ.get(key, "").strip() for key in ("RRL_SQUARE_X", "RRL_SQUARE_Y", "RRL_SQUARE_YAW")}
     logger = Logger(config.get("wandb"), name=name, group=label, out_dir=cfg.out_dir, tags=[label],
                     config={**asdict(cfg), "image_size": image_size, "chunk_len": domain.chunk_len,
                             "base_policy": entry["policy"]["name"],
-                            "task_name": label, "n_demos": int(n_demos) if n_demos else None})
+                            "task_name": label, "n_demos": int(n_demos) if n_demos else None,
+                            **({k.lower(): float(v) for k, v in pose.items()} if all(pose.values()) else {})})
     sac.train(domain, cfg, logger)
 
 

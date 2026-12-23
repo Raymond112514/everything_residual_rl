@@ -69,7 +69,7 @@ class Cfg:
 def mlp(i, hidden, o):
     layers, c = [], i
     for h in hidden:
-        layers += [nn.Linear(c, h), nn.ReLU()]
+        layers += [nn.Linear(c, h), nn.LayerNorm(h), nn.ReLU()]
         c = h
     return nn.Sequential(*layers, nn.Linear(c, o))
 
