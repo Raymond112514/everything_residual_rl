@@ -34,15 +34,15 @@ domains:
   robomimic_lift:
     chunk_len: 10
     env: {name: robomimic, args: {task: lift, camera_size: 84, max_steps: 400}}
-    policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/lift/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
+    policy: {name: dit_robomimic, args: {checkpoint: "${DIT_ROBOMIMIC_CKPT}/lift/ac10/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
     demo_buffer: "${ROBOMIMIC_DATA}/lift/buf.pkl"
   robomimic_can:
     chunk_len: 10
     env: {name: robomimic, args: {task: can, camera_size: 84, max_steps: 400}}
-    policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/can/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
+    policy: {name: dit_robomimic, args: {checkpoint: "${DIT_ROBOMIMIC_CKPT}/can/ac10/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
     demo_buffer: "${ROBOMIMIC_DATA}/can/buf.pkl"
   robomimic_square:
     chunk_len: 10
     env: {name: robomimic, args: {task: square, camera_size: 84, max_steps: 400}}
-    policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/square/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
+    policy: {name: dit_robomimic, args: {checkpoint: "${DIT_ROBOMIMIC_CKPT}/square/ac10/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
     demo_buffer: "${ROBOMIMIC_DATA}/square/buf.pkl"

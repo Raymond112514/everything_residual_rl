@@ -59,7 +59,7 @@ def eval_base(config, cell):
     image_size = fixed.pop("image_size")
     entry = config["domains"][cell["domain"]]
     label = task_name(entry)
-    domain = make_domain(entry, image_size=image_size, seed=cell["seed"])
+    domain = make_domain(entry, image_size=image_size, seed=cell["seed"], **_residual_kwargs(fixed, entry))
     out_dir = os.path.join(config["out_root"], cell["domain"], f"base_seed{cell['seed']}")
     os.makedirs(out_dir, exist_ok=True)
     logger = Logger(config.get("wandb"), name=f"{label}_base_seed{cell['seed']}", group=label,
@@ -77,6 +77,25 @@ def eval_base(config, cell):
     return record
 
 
+def _residual_kwargs(fixed, entry):
+    """Resolve residual decision length and observation mode.
+
+    residual_chunk_len 0 or missing means the residual uses the base chunk.
+    Split-chunk runs default to observation + current base action + phase.
+    """
+    base_len = int(entry["chunk_len"])
+    res_len = int(fixed.get("residual_chunk_len") or entry.get("residual_chunk_len") or 0) or base_len
+    if "residual_obs" in fixed and fixed["residual_obs"]:
+        residual_obs = fixed["residual_obs"]
+    elif entry.get("residual_obs"):
+        residual_obs = entry["residual_obs"]
+    elif res_len != base_len:
+        residual_obs = "base_action_phase"
+    else:
+        residual_obs = "base_action"
+    return dict(residual_chunk_len=res_len, residual_obs=residual_obs)
+
+
 def run(config, cell, overrides=None):
     fixed = {**config["fixed"], **(overrides or {})}
     if os.environ.get("RRL_INCLUDE_DEMO", "").strip().lower() in ("1", "true", "yes"):
@@ -91,9 +110,12 @@ def run(config, cell, overrides=None):
         name = f"{prefix}lam_t{temp}_utd{cell['utd']}_seed{cell['seed']}"
     else:
         name = f"{prefix}rs{cell['residual_scale']}_utd{cell['utd']}_seed{cell['seed']}"
-    cfg = sac.Cfg(**fixed, **cell, out_dir=os.path.join(config["out_root"], cell["domain"], name))
     entry = config["domains"][cell["domain"]]
-    domain = make_domain(entry, image_size=image_size, seed=cell["seed"])
+    residual = _residual_kwargs(fixed, entry)
+    fixed["residual_chunk_len"] = residual["residual_chunk_len"]
+    fixed["residual_obs"] = residual["residual_obs"]
+    cfg = sac.Cfg(**fixed, **cell, out_dir=os.path.join(config["out_root"], cell["domain"], name))
+    domain = make_domain(entry, image_size=image_size, seed=cell["seed"], **residual)
     os.makedirs(cfg.out_dir, exist_ok=True)
     if cfg.include_demo:
         cfg.demo_buffer = entry.get("demo_buffer", "")
@@ -114,8 +136,12 @@ def run(config, cell, overrides=None):
     if cfg.trainable_lambda:
         # wandb tags are capped at 64 characters.
         label = f"{label}_lam"
-    if domain.chunk_len == 1:
+    if domain.residual_chunk_len != domain.base_chunk_len:
+        label = f"{label}_r{domain.residual_chunk_len}"
+    elif domain.chunk_len == 1:
         label = f"{label}_step"
+    if domain.residual_obs != "base_action":
+        label = f"{label}_{domain.residual_obs}"
     tag = os.environ.get("RRL_TAG", "").strip()
     if tag:
         # wandb tags are capped at 64 characters.
@@ -123,7 +149,8 @@ def run(config, cell, overrides=None):
     n_demos = os.environ.get("RRL_N_DEMOS", "").strip()
     pose = {key: os.environ.get(key, "").strip() for key in ("RRL_SQUARE_X", "RRL_SQUARE_Y", "RRL_SQUARE_YAW")}
     logger = Logger(config.get("wandb"), name=name, group=label, out_dir=cfg.out_dir, tags=[label],
-                    config={**asdict(cfg), "image_size": image_size, "chunk_len": domain.chunk_len,
+                    config={**asdict(cfg), "image_size": image_size, "chunk_len": domain.base_chunk_len,
+                            "residual_chunk_len": domain.residual_chunk_len, "residual_obs": domain.residual_obs,
                             "base_policy": entry["policy"]["name"],
                             "task_name": label, "n_demos": int(n_demos) if n_demos else None,
                             **({k.lower(): float(v) for k, v in pose.items()} if all(pose.values()) else {})})

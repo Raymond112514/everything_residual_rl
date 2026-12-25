@@ -34,5 +34,5 @@ domains:
   robomimic_square:
     chunk_len: 1
     env: {name: robomimic, args: {task: square, camera_size: 84, max_steps: 400}}
-    policy: {name: dit_robomimic, args: {checkpoint: "${ROBOMIMIC_CKPT}/square/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
+    policy: {name: dit_robomimic, args: {checkpoint: "${DIT_ROBOMIMIC_CKPT}/square/ac10/latest.ckpt", dit_policy_path: "${DIT_POLICY}"}}
     demo_buffer: "${ROBOMIMIC_DATA}/square/buf.pkl"

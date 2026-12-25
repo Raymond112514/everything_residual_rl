@@ -73,42 +73,59 @@ def load_demos(domain, path, residual_scale, n_demos=-1, seed=0, use_base_feat=F
     loc = np.asarray(norm["loc"], np.float32)
     scale = np.asarray(norm["scale"], np.float32)
     spec = domain.spec()
-    chunk_len, image_size = spec.chunk_len, spec.image_size
+    res_len, base_len, image_size = spec.chunk_len, domain.base_chunk_len, spec.image_size
     transitions = []
     cached = {}
 
-    def at(traj_i, index, obs):
-        key = (traj_i, index)
+    def plan_at(traj_i, base_start, obs):
+        key = (traj_i, base_start)
         if key not in cached:
             raw = _raw(obs, cameras)
             if use_base_feat:
-                base, feat = domain.base_chunk_with_feat(raw)
-                rl = {"feat": feat, "state": np.asarray(obs["state"], np.float32)}
+                chunk, feat = domain.base_chunk_with_feat(raw)
             else:
-                base = np.asarray(domain.base_chunk(raw), np.float32)
-                rl = {"image": _rl_image(obs["enc_cam_0"], image_size),
-                      "state": np.asarray(obs["state"], np.float32)}
-            cached[key] = (np.asarray(base, np.float32), rl)
+                chunk, feat = np.asarray(domain.base_chunk(raw), np.float32), None
+            cached[key] = (np.asarray(chunk, np.float32), feat)
         return cached[key]
 
+    def obs_at(obs, feat):
+        if use_base_feat:
+            return {"feat": feat, "state": np.asarray(obs["state"], np.float32)}
+        return {"image": _rl_image(obs["enc_cam_0"], image_size),
+                "state": np.asarray(obs["state"], np.float32)}
+
     for traj_i, traj in enumerate(trajs):
-        for start in range(0, len(traj), chunk_len):
-            steps = traj[start:start + chunk_len]
+        for start in range(0, len(traj), res_len):
+            steps = traj[start:start + res_len]
             obs = steps[0][0]
+            base_start = (start // base_len) * base_len
+            idx = start - base_start
+            plan, feat = plan_at(traj_i, base_start, traj[base_start][0])
+            if use_base_feat:
+                _, feat = domain.base_chunk_with_feat(_raw(obs, cameras))
+            rl = obs_at(obs, feat)
+            base_slice = domain.base_slice(plan, idx)
+            context = domain.residual_context(plan, idx)
             actions = [np.clip(a * scale + loc, -1.0, 1.0) for _, a, _ in steps]
-            demo = _chunk_actions(actions, chunk_len)
-            base, rl = at(traj_i, start, obs)
+            demo = _chunk_actions(actions, res_len)
             if residual_penalty or trainable_lambda:
-                u = (demo - base).reshape(-1).astype(np.float32)
+                u = (demo - base_slice).reshape(-1).astype(np.float32)
             else:
-                u = np.clip((demo - base) / residual_scale, -1.0, 1.0).reshape(-1).astype(np.float32)
-            done = start + chunk_len >= len(traj) or any(r >= 1.0 for _, _, r in steps)
+                u = np.clip((demo - base_slice) / residual_scale, -1.0, 1.0).reshape(-1).astype(np.float32)
+            done = start + res_len >= len(traj) or any(r >= 1.0 for _, _, r in steps)
             if done:
-                nobs, nbase = rl, np.zeros_like(base)
+                nobs, nbase = rl, np.zeros(spec.context_dim, np.float32)
             else:
-                nxt = traj[start + chunk_len][0]
-                nbase, nobs = at(traj_i, start + chunk_len, nxt)
-            transitions.append(dict(obs=rl, nobs=nobs, base=base, nbase=nbase, u=u,
+                next_start = start + res_len
+                nxt = traj[next_start][0]
+                next_base_start = (next_start // base_len) * base_len
+                next_idx = next_start - next_base_start
+                next_plan, next_feat = plan_at(traj_i, next_base_start, traj[next_base_start][0])
+                if use_base_feat:
+                    _, next_feat = domain.base_chunk_with_feat(_raw(nxt, cameras))
+                nobs = obs_at(nxt, next_feat)
+                nbase = domain.residual_context(next_plan, next_idx)
+            transitions.append(dict(obs=rl, nobs=nobs, base=context, nbase=nbase, u=u,
                                     r=0.0 if done else -1.0, term=float(done)))
             if len(transitions) % 2000 == 0:
                 print(dict(phase="demos_progress", transitions=len(transitions)), flush=True)

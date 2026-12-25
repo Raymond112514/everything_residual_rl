@@ -64,6 +64,10 @@ class Cfg:
     lambda_margin: float = 0.1
     lambda_temp: float = 1.0
     lambda_n_samples: int = 4
+    # Residual decision length. 0 means the same as the base policy chunk.
+    residual_chunk_len: int = 0
+    # Residual input: base_action | base_action_phase | queue.
+    residual_obs: str = "base_action"
 
 
 def mlp(i, hidden, o):
@@ -100,7 +104,7 @@ class FeatEncoder(nn.Module):
 
 
 class Actor(nn.Module):
-    def __init__(self, spec, chunk_dim, cfg, feat_dim=None):
+    def __init__(self, spec, res_dim, base_dim, cfg, feat_dim=None):
         super().__init__()
         self.squash = not cfg.residual_penalty
         self.enc = (
@@ -108,7 +112,7 @@ class Actor(nn.Module):
             if feat_dim is not None
             else Encoder(spec.cameras * 3, spec.image_size, cfg.cnn_channels)
         )
-        self.net = mlp(LATENT + spec.state_dim + chunk_dim, cfg.hidden_dims, 2 * chunk_dim)
+        self.net = mlp(LATENT + spec.state_dim + base_dim, cfg.hidden_dims, 2 * res_dim)
 
     def forward(self, img, state, base, deterministic=False):
         mu, log_std = self.net(torch.cat([self.enc(img), state, base], -1)).chunk(2, -1)
@@ -122,7 +126,7 @@ class Actor(nn.Module):
 
 
 class DetActor(nn.Module):
-    def __init__(self, spec, chunk_dim, cfg, feat_dim=None):
+    def __init__(self, spec, res_dim, base_dim, cfg, feat_dim=None):
         super().__init__()
         self.squash = not cfg.residual_penalty
         self.enc = (
@@ -130,7 +134,7 @@ class DetActor(nn.Module):
             if feat_dim is not None
             else Encoder(spec.cameras * 3, spec.image_size, cfg.cnn_channels)
         )
-        self.net = mlp(LATENT + spec.state_dim + chunk_dim, cfg.hidden_dims, chunk_dim)
+        self.net = mlp(LATENT + spec.state_dim + base_dim, cfg.hidden_dims, res_dim)
 
     def forward(self, img, state, base):
         raw = self.net(torch.cat([self.enc(img), state, base], -1))
@@ -140,14 +144,14 @@ class DetActor(nn.Module):
 class LambdaNet(nn.Module):
     """State-dependent residual gate. Outputs a scalar in (0, 1)."""
 
-    def __init__(self, spec, chunk_dim, cfg, feat_dim=None):
+    def __init__(self, spec, res_dim, base_dim, cfg, feat_dim=None):
         super().__init__()
         self.enc = (
             FeatEncoder(feat_dim)
             if feat_dim is not None
             else Encoder(spec.cameras * 3, spec.image_size, cfg.cnn_channels)
         )
-        self.net = mlp(LATENT + spec.state_dim + chunk_dim, cfg.hidden_dims, 1)
+        self.net = mlp(LATENT + spec.state_dim + base_dim, cfg.hidden_dims, 1)
         # Start near 0.5 so early rollouts mix base and residual.
         nn.init.zeros_(self.net[-1].bias)
 
@@ -157,9 +161,9 @@ class LambdaNet(nn.Module):
 
 
 class Critic(nn.Module):
-    def __init__(self, spec, chunk_dim, cfg, feat_dim=None):
+    def __init__(self, spec, res_dim, base_dim, cfg, feat_dim=None):
         super().__init__()
-        action_dim = chunk_dim * (2 if cfg.critic_on_residual else 1)
+        action_dim = (base_dim + res_dim) if cfg.critic_on_residual else res_dim
         self.enc = (
             FeatEncoder(feat_dim)
             if feat_dim is not None
@@ -188,7 +192,7 @@ def random_shift(x, pad=4):
 
 
 class Buffer:
-    def __init__(self, size, spec, chunk_dim, feat_dim=None):
+    def __init__(self, size, spec, res_dim, base_dim, feat_dim=None):
         z = lambda *shape, dt=np.float32: np.zeros((size, *shape), dt)
         self.feat_dim = feat_dim
         if feat_dim is not None:
@@ -199,9 +203,9 @@ class Buffer:
         self.d = dict(
             **obs_fields,
             state=z(spec.state_dim), nstate=z(spec.state_dim),
-            base=z(chunk_dim), nbase=z(chunk_dim), u=z(chunk_dim), r=z(), term=z(),
+            base=z(base_dim), nbase=z(base_dim), u=z(res_dim), r=z(), term=z(),
         )
-        self.size, self.n, self.i, self.dim = size, 0, 0, chunk_dim
+        self.size, self.n, self.i, self.dim = size, 0, 0, res_dim
 
     def add(self, t):
         u = np.zeros(self.dim, np.float32) if t["u"] is None else t["u"]
@@ -246,24 +250,25 @@ class Agent:
             raise ValueError("lambda_temp must be > 0")
         if cfg.trainable_lambda and cfg.lambda_n_samples < 1:
             raise ValueError("lambda_n_samples must be >= 1")
-        chunk_dim = spec.chunk_len * spec.action_dim
+        res_dim, base_dim = spec.residual_dim, spec.context_dim
         self.spec, self.cfg, self.device, self.feat_dim = spec, cfg, device, feat_dim
+        self.res_dim, self.base_dim = res_dim, base_dim
         self.is_td3 = cfg.algo == "td3"
         if self.is_td3:
-            self.actor = DetActor(spec, chunk_dim, cfg, feat_dim=feat_dim).to(device)
+            self.actor = DetActor(spec, res_dim, base_dim, cfg, feat_dim=feat_dim).to(device)
             self.actor_t = copy.deepcopy(self.actor).requires_grad_(False)
         else:
-            self.actor = Actor(spec, chunk_dim, cfg, feat_dim=feat_dim).to(device)
+            self.actor = Actor(spec, res_dim, base_dim, cfg, feat_dim=feat_dim).to(device)
             self.actor_t = None
-        self.critic = Critic(spec, chunk_dim, cfg, feat_dim=feat_dim).to(device)
+        self.critic = Critic(spec, res_dim, base_dim, cfg, feat_dim=feat_dim).to(device)
         self.critic_t = copy.deepcopy(self.critic).requires_grad_(False)
         self.log_alpha = torch.tensor(math.log(cfg.init_alpha), device=device, requires_grad=True)
-        self.target_entropy = -0.5 * chunk_dim
+        self.target_entropy = -0.5 * res_dim
         self.actor_opt = torch.optim.Adam(self.actor.parameters(), cfg.actor_lr)
         self.critic_opt = torch.optim.Adam(self.critic.parameters(), cfg.critic_lr)
         self.alpha_opt = torch.optim.Adam([self.log_alpha], cfg.alpha_lr)
         if cfg.trainable_lambda:
-            self.lambda_net = LambdaNet(spec, chunk_dim, cfg, feat_dim=feat_dim).to(device)
+            self.lambda_net = LambdaNet(spec, res_dim, base_dim, cfg, feat_dim=feat_dim).to(device)
             self.lambda_t = copy.deepcopy(self.lambda_net).requires_grad_(False)
             self.lambda_opt = torch.optim.Adam(self.lambda_net.parameters(), cfg.lambda_lr)
         else:
@@ -316,10 +321,14 @@ class Agent:
         # DICE-RL uses mean squared residual, ||r||^2 / dim.
         return self.cfg.beta * (u ** 2).mean()
 
+    def base_actions(self, base):
+        """Current residual-sized base actions sit at the front of every context mode."""
+        return base[..., : self.res_dim]
+
     def critic_features(self, base, u):
         if self.cfg.critic_on_residual:
             return torch.cat([base, u], -1)
-        return self.executed_action(base, u)
+        return self.executed_action(self.base_actions(base), u)
 
     def prep(self, obs, base):
         state = torch.as_tensor(obs["state"], device=self.device)[None]
@@ -347,10 +356,10 @@ class Agent:
         return u.cpu().numpy()
 
     @torch.no_grad()
-    def execute(self, base, u):
-        b = torch.as_tensor(base, device=self.device).reshape(1, -1)
+    def execute(self, base_slice, u):
+        b = torch.as_tensor(base_slice, device=self.device).reshape(1, -1)
         a = self.executed_action(b, torch.as_tensor(u, device=self.device)[None])
-        return a.reshape(base.shape).cpu().numpy()
+        return a.reshape(base_slice.shape).cpu().numpy()
 
     @torch.no_grad()
     def q_values(self, transitions):
@@ -441,7 +450,7 @@ class Agent:
                 "actor_training/mean_pi_min": u.min(),
                 "residual/l1_magnitude": resid.abs().sum(-1).mean(),
                 "residual/l2_magnitude": rn.mean(),
-                "residual/to_base_ratio": (rn / b["base"].norm(dim=-1).clamp_min(1e-8)).mean(),
+                "residual/to_base_ratio": (rn / self.base_actions(b["base"]).norm(dim=-1).clamp_min(1e-8)).mean(),
                 **lambda_stats,
             }
         return {k: float(v) for k, v in stats.items()}
@@ -542,7 +551,7 @@ class Agent:
                 "actor_training/std_pi_min": std.min(),
                 "residual/l1_magnitude": executed.abs().sum(-1).mean(),
                 "residual/l2_magnitude": rn.mean(),
-                "residual/to_base_ratio": (rn / b["base"].norm(dim=-1).clamp_min(1e-8)).mean(),
+                "residual/to_base_ratio": (rn / self.base_actions(b["base"]).norm(dim=-1).clamp_min(1e-8)).mean(),
                 **lambda_stats,
             }
         return {k: float(v) for k, v in stats.items()}
@@ -565,7 +574,7 @@ class Agent:
         """
         cfg = self.cfg
         with torch.no_grad():
-            zero = torch.zeros_like(b["base"])
+            zero = torch.zeros_like(b["u"])
             q_base = self.critic(img, b["state"], self.critic_features(b["base"], zero)).min(0).values
             q_res = []
             for k in range(cfg.lambda_n_samples):
@@ -595,32 +604,67 @@ class Agent:
         return stats
 
 
-def episode(domain, agent=None, deterministic=False, frames=None, use_base_feat=False):
-    raw = domain.reset()
+def _query_base(domain, raw, use_base_feat):
     if use_base_feat:
-        base, feat = domain.base_chunk_with_feat(raw)
-        obs = {"feat": feat, "state": np.asarray(raw["observation.state"], np.float32)}
-    else:
-        obs, base = domain.rl_obs(raw), domain.base_chunk(raw)
+        chunk, feat = domain.base_chunk_with_feat(raw)
+        return chunk, feat
+    return domain.base_chunk(raw), None
+
+
+def _latest_feat(domain, raw, fallback):
+    if hasattr(domain.policy, "chunk_with_feat"):
+        _, feat = domain.base_chunk_with_feat(raw)
+        return feat
+    return fallback
+
+
+def _rl_obs(domain, raw, feat=None):
+    if feat is not None:
+        return {"feat": feat, "state": np.asarray(raw["observation.state"], np.float32)}
+    return domain.rl_obs(raw)
+
+
+def episode(domain, agent=None, deterministic=False, frames=None, use_base_feat=False):
+    """Roll out the frozen base plan and apply a residual every residual_chunk_len steps.
+
+    The base policy is queried every base_chunk_len env steps. The residual sees the
+    latest observation plus the configured base-action context. Transitions are stored
+    at residual decision frequency. At a base-chunk boundary the next base plan is
+    generated before the next augmented state is built.
+    """
+    raw = domain.reset()
+    base_chunk, feat = _query_base(domain, raw, use_base_feat)
+    idx = 0
+    if use_base_feat:
+        feat = _latest_feat(domain, raw, feat)
+    obs = _rl_obs(domain, raw, feat if use_base_feat else None)
+    base = domain.residual_context(base_chunk, idx)
+    spec = domain.spec()
+    zero_base = np.zeros(spec.context_dim, np.float32)
     while True:
+        base_slice = domain.base_slice(base_chunk, idx)
         u = None if agent is None else agent.act(obs, base, deterministic)
-        raw, success, truncated = domain.step_chunk(base if u is None else agent.execute(base, u), frames)
-        if use_base_feat:
-            if success:
-                nbase, nfeat = np.zeros_like(base), obs["feat"]
-            else:
-                nbase, nfeat = domain.base_chunk_with_feat(raw)
-            nobs = {"feat": nfeat, "state": np.asarray(raw["observation.state"], np.float32)}
-        else:
-            nobs = domain.rl_obs(raw)
-            nbase = np.zeros_like(base) if success else domain.base_chunk(raw)
-        # Timeouts end the episode. Bootstrapping them treats the -1 reward as continuing forever.
+        action = base_slice if u is None else agent.execute(base_slice, u)
+        raw, success, truncated = domain.step_chunk(action, frames)
         done = success or truncated
+        next_idx = idx + domain.residual_chunk_len
+        if not done and next_idx >= domain.base_chunk_len:
+            base_chunk, feat = _query_base(domain, raw, use_base_feat)
+            next_idx = 0
+        if use_base_feat and not done:
+            feat = _latest_feat(domain, raw, feat)
+        if done:
+            nobs = _rl_obs(domain, raw, feat if use_base_feat else None)
+            nbase = zero_base
+        else:
+            nobs = _rl_obs(domain, raw, feat if use_base_feat else None)
+            nbase = domain.residual_context(base_chunk, next_idx)
+        # Timeouts end the episode. Bootstrapping them treats the -1 reward as continuing forever.
         yield dict(obs=obs, base=base, u=u, r=0.0 if success else -1.0, term=float(done),
                    success=float(success), nobs=nobs, nbase=nbase)
-        if success or truncated:
+        if done:
             return
-        obs, base = nobs, nbase
+        obs, base, idx = nobs, nbase, next_idx
 
 
 def evaluate(domain, agent, episodes, record=0, use_base_feat=False):
@@ -630,7 +674,7 @@ def evaluate(domain, agent, episodes, record=0, use_base_feat=False):
         frames = [] if k < record else None
         ts = list(episode(domain, agent, deterministic=True, frames=frames, use_base_feat=use_base_feat))
         win = ts[-1]["success"] > 0
-        lengths.append(len(ts) * domain.chunk_len)
+        lengths.append(len(ts) * domain.residual_chunk_len)
         returns.append(sum(t["r"] for t in ts))
         wins += win
         if win:
@@ -651,7 +695,7 @@ def train(domain, cfg, logger=None):
     torch.manual_seed(cfg.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     spec = domain.spec()
-    chunk_dim = spec.chunk_len * spec.action_dim
+    res_dim, base_dim = spec.residual_dim, spec.context_dim
     os.makedirs(cfg.out_dir, exist_ok=True)
     log = open(os.path.join(cfg.out_dir, "log.jsonl"), "a")
     t_start = time.time()
@@ -662,7 +706,8 @@ def train(domain, cfg, logger=None):
         print(kw, flush=True)
 
     domain.load_policy()
-    write(phase="start", chunk_len=spec.chunk_len, actor_dim=chunk_dim)
+    write(phase="start", chunk_len=spec.chunk_len, base_chunk_len=domain.base_chunk_len,
+          residual_obs=domain.residual_obs, actor_dim=res_dim, base_dim=base_dim)
     # Base policy, before any residual or warmup, so the curve has a point at step 0.
     base_metrics, _ = evaluate(domain, None, cfg.eval_episodes, 0, use_base_feat=cfg.use_base_feat)
     write(phase="eval", env_steps=0, success=base_metrics["success_rate"], throughput=base_metrics["throughput"],
@@ -671,13 +716,14 @@ def train(domain, cfg, logger=None):
     warmup = [t for _ in range(cfg.warmup_episodes) for t in episode(domain, use_base_feat=cfg.use_base_feat)]
     feat_dim = int(warmup[0]["obs"]["feat"].shape[0]) if cfg.use_base_feat else None
     env_steps = len(warmup) * spec.chunk_len
-    write(phase="warmup", env_steps=env_steps, chunks=len(warmup), actor_dim=chunk_dim,
+    write(phase="warmup", env_steps=env_steps, chunks=len(warmup), actor_dim=res_dim,
           **({"feat_dim": feat_dim} if feat_dim is not None else {}))
 
     agent = Agent(spec, cfg, device, feat_dim=feat_dim)
-    logger.config(dict(chunk_dim=chunk_dim, actor_dim=chunk_dim, target_entropy=agent.target_entropy,
+    logger.config(dict(chunk_dim=res_dim, actor_dim=res_dim, base_dim=base_dim,
+                       target_entropy=agent.target_entropy,
                        **({"feat_dim": feat_dim} if feat_dim is not None else {})))
-    buffer = Buffer(cfg.buffer_size, spec, chunk_dim, feat_dim=feat_dim)
+    buffer = Buffer(cfg.buffer_size, spec, res_dim, base_dim, feat_dim=feat_dim)
     for t in warmup:
         buffer.add(t)
     demo_buffer = None
@@ -691,7 +737,7 @@ def train(domain, cfg, logger=None):
         )
         if not demo_transitions:
             raise ValueError(f"no demo transitions loaded from {cfg.demo_buffer}")
-        demo_buffer = Buffer(len(demo_transitions), spec, chunk_dim, feat_dim=feat_dim)
+        demo_buffer = Buffer(len(demo_transitions), spec, res_dim, base_dim, feat_dim=feat_dim)
         for t in demo_transitions:
             demo_buffer.add(t)
         write(phase="demos", transitions=demo_buffer.n, n_demos=cfg.demo_n, buffer=cfg.demo_buffer)
@@ -746,7 +792,7 @@ def train(domain, cfg, logger=None):
               critic_loss=stats["critic_training/critic_loss"], q=stats["critic_training/q"],
               alpha=stats["actor_training/temperature"], logp=-stats["actor_training/entropy"])
         logger.log({"exploration/episode_return": ret, "exploration/is_success": t["success"],
-                    "exploration/episode_len": n * spec.chunk_len}, env_steps)
+                    "exploration/episode_len": n * domain.residual_chunk_len}, env_steps)
         if env_steps >= next_eval or env_steps >= cfg.max_env_steps:
             run_eval()
             next_eval += cfg.eval_every_env_steps
